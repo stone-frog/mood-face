@@ -29,8 +29,9 @@ const RULES: Rule[] = [
   {
     mood: 'happy',
     weight: 2,
+    // 「〜しました」はただの報告にも付くので入れない（達成を表す言葉だけ）
     pattern:
-      /完了|できました|しました|成功|通りました|おめでとう|いいですね|素晴らしい|よかった|うれしい|嬉しい|楽しい|done|success|passed|great|nice|awesome|glad|✅|🎉/gi,
+      /完了|できました|成功|通りました|おめでとう|いいですね|素晴らしい|よかった|うれしい|嬉しい|楽しい|done|success|passed|great|nice|awesome|glad|✅|🎉/gi,
   },
   {
     mood: 'surprised',

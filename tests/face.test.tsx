@@ -26,6 +26,9 @@ test('返答の文から表情を選ぶ', async () => {
   expect(classify('なんと、実はこの関数は使われていませんでした。')).toBe('surprised')
   expect(classify('おそらく原因はキャッシュかもしれません。')).toBe('thinking')
   expect(classify('ファイルは src にあります。')).toBe('neutral')
+  // ただの報告は「うれしい」にしない
+  expect(classify('README を確認しました。')).toBe('neutral')
+  expect(classify('2 か所を修正しました。')).toBe('neutral')
 })
 
 test('ターンの流れで表情が変わり、ふちの塊に出る', async ($, on) => {
