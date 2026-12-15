@@ -2,7 +2,7 @@ import type { PromptEditInput } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { classify, bodyTop, edgeFace, newWalker, pickAttitude, stepWalker } from '../hooks/register'
+import { classify, edgeFace, hopPose, newWalker, pickAttitude, stepWalker } from '../hooks/register'
 
 const EDGE = {
   plugin: '*',
@@ -57,10 +57,10 @@ test('ターンの流れで表情が変わり、ふちの塊に出る', async ($
     reason: 'answer',
   })
 
-  // 返答を受けると「かんがえ中」の「…」が消え、塊が返答を読みはじめる
+  // 返答を受けると「かんがえ中」の「…」が消え、うれしい顔（笑った口）になる
   const after = await drawEdge($)
   expect(after).not.toContain('…')
-  expect(after).toContain('● ●')
+  expect(after).toContain('‿')
 })
 
 test('入力中は入力欄を見て、消すと元の表情に戻る', async ($, on) => {
@@ -110,7 +110,7 @@ test('入力欄のふちに顔が乗る', async ($, on) => {
   })
   // 塊と目は、さわれる部品（Client）の中で描かれる
   const drawn = JSON.stringify(await ui.drawn({ in: 'face-touch' }))
-  expect(drawn).toContain('● ●')
+  expect(drawn).toContain('•  •')
   await ui.unmount()
 })
 
@@ -151,11 +151,22 @@ test('塊をクリックすると喜ぶ', async ($, on) => {
   await edge.pointer({ type: 'up', x: 3, y: 1 })
   await edge.unmount()
 
-  expect(await drawEdge($)).toContain('^ ^')
+  // 笑った口になる
+  expect(await drawEdge($)).toContain('‿')
 })
 
 test('カーソルへの態度は、追う・逃げる・気にしないのどれか', async () => {
   expect(pickAttitude(0.1)).toBe('chase')
   expect(pickAttitude(0.6)).toBe('flee')
   expect(pickAttitude(0.9)).toBe('ignore')
+})
+
+test('高く飛ぶ：かがんで、まん中でいちばん高く、着地して終わる', async () => {
+  expect(hopPose(100, 3)?.jump).toBe(0)
+  expect(hopPose(100, 3)?.squash).toBeGreaterThan(0)
+  const top = hopPose(220 + 410, 3)
+  expect(Math.abs((top?.jump ?? 0) - 3)).toBeLessThan(0.05)
+  expect(hopPose(220 + 200, 3)?.squash).toBeLessThan(0)
+  expect(hopPose(220 + 820 + 100, 3)?.jump).toBe(0)
+  expect(hopPose(5000, 3)).toBeUndefined()
 })

@@ -129,11 +129,40 @@ const EDGE_EXTRA: Partial<Record<Mood, string>> = {
   sleepy: 'z',
 }
 
+// 手描き風（デスクトップ）：小さな点の目と、小さな口
+const SKETCH_EYES: Record<Mood, [string, string]> = {
+  neutral: ['•', '•'],
+  happy: ['•', '•'],
+  thinking: ['•', '•'],
+  working: ['-', '-'],
+  surprised: ['•', '•'],
+  sorry: ['•', '•'],
+  error: ['×', '×'],
+  curious: ['•', '·'],
+  sleepy: ['-', '-'],
+  typing: ['•', '•'],
+}
+const MOUTH: Record<Mood, string> = {
+  neutral: '·',
+  happy: '‿',
+  thinking: '·',
+  working: '-',
+  surprised: 'o',
+  sorry: '⌒',
+  error: '~',
+  curious: '·',
+  sleepy: '.',
+  typing: '·',
+}
+// 視線の指定（文字の顔向けの記号）を、手描き風の記号に置きかえる
+const SKETCH_GLYPH: Record<string, string> = { '●': '•', '◎': 'o', '◒': '•', '◓': '•' }
+
 const BLINKS: ReadonlySet<Mood> = new Set(['neutral', 'curious', 'typing', 'surprised'])
 
 // 顔の箱の大きさ（セル）
-const BOX_W = 12
-const BOX_H = 4
+const BOX_W = 10
+// 箱の高さ：伸び縮みしても箱の大きさが変わらないように、いちばん伸びたときが入る高さで固定
+const BOX_H = 5
 // これより下には沈まない：入力欄のふちに隠れないように
 const MIN_BOTTOM = 0.15
 
@@ -168,12 +197,16 @@ export function newWalker(): Walker {
 }
 
 // 1 コマ進める。random は 0〜1 を返す関数（テストで差し替える）
-// 読む・追いかける・ドラッグなど、ふだんの歩き方を上書きするときの行き先と速さ
+// 追いかける・ドラッグなど、ふだんの歩き方を上書きするときの行き先と速さ
 export type Steer = { targetRight: number; targetBottom: number; speed: number }
+
+// 左側の余裕（セル）。塊は入力欄の横の置き場所から測って置かれ、その置き場所は
+// チャット欄の右端より内側にある。その差と、横につぶれたときのふくらみのぶん
+const LEFT_MARGIN = 8
 
 export function roomLimits(room: Room): { maxRight: number; maxBottom: number } {
   return {
-    maxRight: Math.max(0, room.cols - BOX_W - 1),
+    maxRight: Math.max(0, room.cols - BOX_W - LEFT_MARGIN),
     maxBottom: Math.max(MIN_BOTTOM, room.rows - BOX_H),
   }
 }
@@ -233,7 +266,7 @@ export function stepWalker(
 }
 
 // 目の上書き：eyes は目の字、pos は視線（0 = 左 … 1 = 右）、jump は跳ねる高さ
-export type Look = { eyes?: [string, string]; pos?: number; jump?: number; dy?: number }
+export type Look = { eyes?: [string, string]; pos?: number; jump?: number; dy?: number; squash?: number }
 
 export function edgeFace(
   m: Mood,
@@ -241,20 +274,24 @@ export function edgeFace(
   ms: number,
   w: Walker = newWalker(),
   look: Look = {},
-): { line: string; bottom: number; right: number; wave: number; dy: number } {
-  const { dur, amp } = FLOAT[m]
-  // ふわふわ：sin 波で上下（セル単位）。歩いているときは少し弾む。
-  // うとうと中は止まって眠る（コマ送りも止める）
-  const wave = m === 'sleepy' ? -1 : Math.sin((ms / (dur * 1000)) * Math.PI * 2)
-  const hop = (w.dir !== 0 ? Math.abs(Math.sin(ms / 180)) * 0.35 : 0) + (look.jump ?? 0)
-  const bottom = Math.max(MIN_BOTTOM, w.bottom + (wave + 1) * (amp / 26) + hop)
+  sketch = false,
+): { line: string; bottom: number; right: number; wave: number; dy: number; mouth: string; mouthAt: number } {
+  const { dur } = FLOAT[m]
+  // 伸び縮みの周期（-1..1）。輪郭の変形に使う。うとうと中は止まって眠る（コマ送りも止める）
+  const wave = look.squash ?? (m === 'sleepy' ? -1 : Math.sin((ms / (dur * 1000)) * Math.PI * 2))
+  // 体ごと上下には動かさない（ふわふわは輪郭の伸び縮みだけで見せる）。クリックで喜んで跳ねるときだけ浮く
+  const bottom = Math.max(MIN_BOTTOM, w.bottom + (look.jump ?? 0))
 
   // まばたき：4.5 秒に 1 回、1 コマだけ
   const blink = BLINKS.has(m) && ms % 4500 >= 4500 - REST_TICK_MS
-  const [a, b] = blink && look.eyes === undefined ? ['–', '–'] : (look.eyes ?? EDGE_EYES[m])
+  let [a, b] = blink && look.eyes === undefined ? ['–', '–'] : (look.eyes ?? (sketch ? SKETCH_EYES[m] : EDGE_EYES[m]))
+  if (sketch) {
+    a = SKETCH_GLYPH[a] ?? (a === '–' ? '-' : a)
+    b = SKETCH_GLYPH[b] ?? (b === '–' ? '-' : b)
+  }
 
   // 視線：入力中は左（入力欄の打ち始め）から右へ、歩くときは進む向き
-  const slots = 4
+  const slots = sketch ? 3 : 4
   const pos =
     look.pos !== undefined
       ? Math.min(slots - 1, Math.max(0, Math.round(look.pos * (slots - 1))))
@@ -266,9 +303,12 @@ export function edgeFace(
           ? 0
           : 1
   const extra = EDGE_EXTRA[m] ?? ' '
-  const eyes = `${a} ${b}`
+  // 手描き風は目を離して描く（顔の幅の 4 割ほど）
+  const eyes = sketch ? `${a}  ${b}` : `${a} ${b}`
   const line = ' '.repeat(pos) + eyes + ' '.repeat(slots - 1 - pos) + extra
-  return { line, bottom, right: w.right, wave, dy: look.dy ?? 0 }
+  // 口は両目のまん中の下。喜んで跳ねているときは笑う
+  const mouth = look.jump !== undefined ? '‿' : MOUTH[m]
+  return { line, bottom, right: w.right, wave, dy: look.dy ?? 0, mouth, mouthAt: pos + 1.5 }
 }
 
 // ---------------------------------------------------------------- 入力欄のふちの塊
@@ -304,29 +344,149 @@ export function bodyTop(c: string): string {
 export function bodyBottom(c: string): string {
   return mix(c, '#FFFFFF', 0.12)
 }
-const STRIPS = 14
 
-// 塊の輪郭：細い横帯を重ね、帯の幅を丸い輪郭（下がややふっくら）に沿わせる
-export function blobLayers(m: Mood, wave: number): { width: number; height: number; layers: Layer[]; eyesTop: number } {
-  // ぷにっと：下がったとき（wave = 1）に横へつぶれ、上がるときに縦へ伸びる
-  const k = Math.min(0.07, FLOAT[m].amp / 100) * wave
-  const width = BOX_W * (1 + k)
-  const height = BOX_H * (1 - k)
-  const c = EYE[m]
-  const step = height / STRIPS
-  const layers: Layer[] = []
+// ---- 手描き風の塊
+// 白い体を細い線でかこみ、小さな足（と、ときどき手）をつける。
+// 線は横帯を「濃い帯 → 一回り小さい白い帯」の順に重ねて作る（ここでは線を引けないため）
+const INK = '#2E2B33'
+const BODY_W = 8
+const BODY_H = 3.5
+const FEET = 0.5
+const LINE_X = 0.15 // 輪郭の太さ（横、セル）
+const FOOT_W = 1.3 // 足の幅（セル）
+const ROWS = 30
 
-  for (let i = 0; i < STRIPS; i++) {
-    const t = (i + 0.5) / STRIPS
-    // 中心をやや下にずらした超楕円：上はすぼまり、下はふっくら
-    const d = Math.abs((t - 0.56) / (t < 0.56 ? 0.56 : 0.44))
-    const half = Math.pow(Math.max(0, 1 - Math.pow(d, 2.6)), 1 / 2.6)
-    const w = Math.max(0.6, width * half)
-    // 上ほど白っぽく、下ほど表情の色が濃い
-    layers.push({ left: (width - w) / 2, top: i * step, width: w, height: step + 0.04, color: mix(bodyTop(c), bodyBottom(c), t) })
+export type Arms = 'none' | 'out' | 'up'
+export type Pose = { boil?: number; step?: number; arms?: Arms }
+
+const ARMS: Partial<Record<Mood, Arms>> = { happy: 'up', surprised: 'out', working: 'out' }
+export function armsFor(m: Mood, jumping: boolean): Arms {
+  return jumping ? 'up' : (ARMS[m] ?? 'none')
+}
+
+// 手で描いた線のゆらぎ：輪郭の幅を少しだけ波打たせる。boil が変わると描き直したように揺れる
+function wobble(t: number, seed: number): number {
+  return 0.035 * Math.sin(t * 9 + seed * 1.7) + 0.025 * Math.sin(t * 17 + seed * 2.9)
+}
+// 縦の位置 t（0..1）での、輪郭の半幅（0..1）。少し下がふっくらした丸
+function round(t: number, seed: number): number {
+  const c = 0.52
+  const d = Math.abs((t - c) / (t < c ? c : 1 - c))
+  return Math.pow(Math.max(0, 1 - Math.pow(d, 2.4)), 1 / 2.4) * (1 + wobble(t, seed))
+}
+
+// 手：輪郭のふくらみとして描く（線を引くのではなく、体の形が横へゆるく張り出す）。
+// 縦の位置 t（0..1）での、片側に張り出す量（セル）
+export function armBump(t: number, arms: Arms, seed = 0): number {
+  if (arms === 'none') return 0
+  // 手描きらしく、少しだけ大きさが揺れる
+  const a = (arms === 'up' ? 1.05 : 0.95) * (1 + 0.08 * Math.sin(seed * 2.3))
+  if (arms === 'out') {
+    // 横へ：体の下半分で、まるく張り出す
+    const d = (t - 0.68) / 0.06
+    return a * Math.exp(-d * d)
   }
+  // 上げた手：上へ長く尾を引き、下はすぐ体に戻る（ななめ上へ伸びたように見える）
+  const c = 0.58
+  const d = (t - c) / (t < c ? 0.17 : 0.035)
+  return a * Math.exp(-d * d)
+}
 
-  return { width, height, layers, eyesTop: height * 0.5 }
+export function blobLayers(
+  m: Mood,
+  wave: number,
+  pose: Pose = {},
+): { width: number; height: number; layers: Layer[]; eyesTop: number; faceLeft: number } {
+  // ぷにっと：下がったとき（wave = 1）に横へつぶれ、上がるときに縦へ伸びる
+  const k = Math.min(0.09, FLOAT[m].amp / 70) * wave
+  const seed = pose.boil ?? 0
+  const width = BOX_W * (1 + k)
+  const bw = BODY_W * (1 + k)
+  const bh = BODY_H * (1 - k)
+  const height = bh + FEET
+  const bl = (width - bw) / 2
+  const body = mix(EYE[m], '#FFFFFF', 0.86)
+  const layers: Layer[] = []
+  const rowH = bh / ROWS
+  // 少しだけ左右に傾いた中心線（手描きのゆがみ）
+  const center = (t: number) => bl + bw / 2 + 0.12 * Math.sin(t * 5 + seed)
+
+  // 線（外側の形をまるごと濃い色で）。手のぶんだけ両側へ張り出す
+  const arms = pose.arms ?? 'none'
+  const outer: number[] = []
+  for (let i = 0; i < ROWS; i++) {
+    const t = (i + 0.5) / ROWS
+    const w = Math.max(0.3, bw * round(t, seed) + 2 * armBump(t, arms, seed))
+    outer.push(w)
+    layers.push({ left: center(t) - w / 2, top: i * rowH, width: w, height: rowH + 0.03, color: INK })
+  }
+  // 足：体の下のふちが 2 か所、下へまるくふくらむ（線で描かず、輪郭の形で見せる）。
+  // 歩くときは交互に短くなる
+  const feet = [0.33, 0.67].map((x, j) => ({
+    cx: center(1) + (x - 0.5) * bw,
+    depth: FEET * (pose.step !== undefined && (pose.step + j) % 2 === 0 ? 0.55 : 1),
+  }))
+  const footRows = 4
+  // 足の行 r（0..footRows-1）での半幅。上は広く、下へいくほど丸くすぼまる
+  const footHalf = (r: number) => (FOOT_W / 2) * Math.sqrt(Math.max(0, 1 - Math.pow((r + 0.5) / footRows, 2)))
+  for (const ft of feet) {
+    const fh = ft.depth / footRows
+    for (let r = 0; r < footRows; r++) {
+      const h = footHalf(r)
+      layers.push({ left: ft.cx - h, top: bh - 0.02 + r * fh, width: 2 * h, height: fh + 0.03, color: INK })
+    }
+  }
+  // 白い体：上下となりの行のうち狭いほうから、線の太さを引いた幅で塗る。
+  // いちばん上と下の行は塗らないので、そこが上下の線になる
+  for (let i = 1; i < ROWS - 1; i++) {
+    const w = Math.min(outer[i - 1] ?? 0, outer[i] ?? 0, outer[i + 1] ?? 0) - 2 * LINE_X
+    if (w <= 0) continue
+    const t = (i + 0.5) / ROWS
+    layers.push({ left: center(t) - w / 2, top: i * rowH, width: w, height: rowH + 0.03, color: body })
+  }
+  for (const ft of feet) {
+    const fh = ft.depth / footRows
+    // 体の下の線をまたいで塗り、足と体をひとつながりにする
+    const top = FOOT_W / 2 - LINE_X
+    layers.push({ left: ft.cx - top, top: bh - rowH * 2.2, width: 2 * top, height: rowH * 2.3, color: body })
+    for (let r = 0; r < footRows - 1; r++) {
+      const h = Math.min(footHalf(r), footHalf(r + 1)) - LINE_X
+      if (h <= 0) continue
+      layers.push({ left: ft.cx - h, top: bh - 0.02 + r * fh, width: 2 * h, height: fh + 0.03, color: body })
+    }
+  }
+  return { width, height, layers, eyesTop: bh * 0.4, faceLeft: bl }
+}
+
+// 入力欄のふちの塊を 1 コマぶん組み立てる（描画と README のデモ画像の両方で使う）。
+// 箱の大きさは固定。塊は箱の下端（足もと）と左右のまん中にそろえる。
+// 伸び縮みで箱の大きさが変わると、中身が 1 行ぶん跳んで見えるため
+export function edgeDrawing(
+  m: Mood,
+  g: number,
+  ms: number,
+  w: Walker,
+  look: Look,
+): { tw: number; th: number; layers: Layer[]; texts: [number, number, string][]; bottom: number; right: number } {
+  const face = edgeFace(m, g, ms, w, look, true)
+  const blob = blobLayers(m, face.wave, {
+    boil: Math.floor(ms / 600),
+    step: w.dir !== 0 ? Math.floor(ms / 200) % 2 : undefined,
+    arms: armsFor(m, look.jump !== undefined),
+  })
+  const tw = Math.ceil(BOX_W * 1.1)
+  const th = BOX_H
+  const ox = (tw - blob.width) / 2
+  const oy = th - blob.height
+  const layers = blob.layers.map(l => ({ ...l, left: l.left + ox, top: l.top + oy }))
+  // 目の行は体のまん中にそろえる（右はしの「…」「?」「z」のぶん、少し左へ）
+  const eyesLeft = ox + (blob.width - face.line.length) / 2 + 0.5
+  const eyesTop = oy + blob.eyesTop - 0.5 + face.dy
+  const texts: [number, number, string][] = [
+    [eyesLeft, eyesTop, face.line],
+    [eyesLeft + face.mouthAt, eyesTop + 0.62, face.mouth],
+  ]
+  return { tw, th, layers, texts, bottom: face.bottom, right: face.right }
 }
 
 // 歩く顔の今の位置と、描ける広さ（最後の描画で分かったもの）
@@ -350,56 +510,57 @@ const live: {
 } = { mood: 'neutral', gaze: 0, clockMs: 0, lastKeyMs: 0, lastFrame: '', frameDue: 0, asleep: false }
 
 // ---------------------------------------------------------------- ふるまい
-// 読む：横へ少しずつ進み、行の終わりで左へ戻って次の行へ
-const LINE_MS = 3200
-const READ_SPAN = 16
 // カーソルに気づいたときの態度
 type Attitude = 'chase' | 'flee' | 'ignore'
 
 const act: {
-  read?: { startRight: number; startBottom: number; t0: number; untilMs: number }
   attention?: { attitude: Attitude; lookX: number; untilMs: number }
   dash?: { targetRight: number; targetBottom: number; untilMs: number }
-  drag?: { dx: number; dy: number }
+  drag?: { right: number; bottom: number }
   joyUntil: number
   joyBefore?: Mood
+  // 高く飛んで落ちる：t0 は飛び始めた時刻、height は飛ぶ高さ（行）
+  hop?: { t0: number; height: number }
 } = { joyUntil: 0 }
+
+// ---- 高く飛んで落ちる
+// かがむ → 跳ぶ（空中で縦に伸びる） → 着地でつぶれる → 元に戻る
+const HOP_CROUCH_MS = 220
+const HOP_AIR_MS = 820
+const HOP_LAND_MS = 260
+const HOP_MS = HOP_CROUCH_MS + HOP_AIR_MS + HOP_LAND_MS
+// 跳んでいる間だけ、コマを細かくする
+const HOP_TICK_MS = 60
+// 1 コマごとに飛び始める確率（休んでいるコマは 0.25 秒ごとなので、休んでいれば 1 分に 1 回ほど）
+const HOP_CHANCE = 0.004
+
+// 飛び始めてから t ミリ秒の、浮いている高さ（行）と伸び縮み（+1 つぶれる … -1 伸びる）。終わったら undefined
+export function hopPose(t: number, height: number): { jump: number; squash: number } | undefined {
+  if (t < 0 || t >= HOP_MS) return undefined
+  if (t < HOP_CROUCH_MS) return { jump: 0, squash: Math.sin((t / HOP_CROUCH_MS) * (Math.PI / 2)) }
+  const a = t - HOP_CROUCH_MS
+  if (a < HOP_AIR_MS) {
+    const p = a / HOP_AIR_MS
+    // 放物線：まん中でいちばん高い。上りは強く伸び、てっぺんで丸に戻り、落ちながらまた少し伸びる
+    return { jump: 4 * height * p * (1 - p), squash: p < 0.5 ? -1 + p * 1.6 : -0.2 - (p - 0.5) * 1.2 }
+  }
+  const q = (a - HOP_AIR_MS) / HOP_LAND_MS
+  return { jump: 0, squash: Math.sin(q * Math.PI) }
+}
 
 export function pickAttitude(r: number): Attitude {
   return r < 0.45 ? 'chase' : r < 0.7 ? 'flee' : 'ignore'
-}
-
-function startReading(ms: number): void {
-  const w = roam.walker
-  const { maxRight, maxBottom } = roomLimits(roam.room)
-  act.read = {
-    // 行の頭は左寄り（right が大きい）から
-    startRight: Math.min(maxRight, Math.max(READ_SPAN, w.right)),
-    startBottom: Math.min(maxBottom, Math.max(MIN_BOTTOM + 2, w.bottom)),
-    t0: live.clockMs,
-    untilMs: live.clockMs + ms,
-  }
 }
 
 // 今のふるまいから、歩き方の上書きを決める
 function steering(): Steer | undefined {
   const w = roam.walker
   if (act.drag !== undefined) {
-    return { targetRight: w.right - act.drag.dx, targetBottom: w.bottom - act.drag.dy, speed: 99 }
+    return { targetRight: act.drag.right, targetBottom: act.drag.bottom, speed: 99 }
   }
+  if (act.hop !== undefined) return { targetRight: w.right, targetBottom: w.bottom, speed: 0 }
   if (act.dash !== undefined) {
     return { targetRight: act.dash.targetRight, targetBottom: act.dash.targetBottom, speed: 1.1 }
-  }
-  if (act.read !== undefined) {
-    const p = (live.clockMs - act.read.t0) / LINE_MS
-    const line = Math.floor(p)
-    const frac = p - line
-    return {
-      targetRight: act.read.startRight - frac * READ_SPAN,
-      targetBottom: act.read.startBottom - (line % 3) * 1.1,
-      // 行を読むときはゆっくり、行の頭へ戻るときは速く
-      speed: frac < 0.08 ? 1.2 : 0.2,
-    }
   }
   return undefined
 }
@@ -408,6 +569,10 @@ function steering(): Steer | undefined {
 function currentLook(): Look {
   const ms = live.clockMs
   if (act.drag !== undefined) return { eyes: ['>', '<'] }
+  if (act.hop !== undefined) {
+    const pose = hopPose(ms - act.hop.t0, act.hop.height)
+    if (pose !== undefined) return { eyes: ['●', '●'], pos: 0.5, jump: pose.jump, squash: pose.squash }
+  }
   if (act.joyUntil > ms) return { jump: Math.abs(Math.sin(ms / 140)) * 0.9 }
   if (act.attention !== undefined) {
     const a = act.attention
@@ -421,10 +586,6 @@ function currentLook(): Look {
     return glance ? { eyes: ['●', '●'], pos: 0.5, dy: -0.1 } : { eyes: ['●', '●'], dy: 0.22 }
   }
   if (live.mood === 'thinking') return { eyes: ['●', '●'], pos: 0.8, dy: -0.22 }
-  if (act.read !== undefined) {
-    const p = (ms - act.read.t0) / LINE_MS
-    return { eyes: ['●', '●'], pos: p - Math.floor(p), dy: 0.2 }
-  }
   return {}
 }
 
@@ -434,7 +595,8 @@ const KEEPALIVE_MS = 3000
 function frameKey(m: Mood, g: number): string {
   const f = edgeFace(m, g, live.clockMs, roam.walker, currentLook())
   // 見た目に出ない差（1/20 セル未満）は同じコマとみなす
-  return `${f.line}|${Math.round(f.bottom * 20)}|${Math.round(f.right * 20)}|${f.dy}|${m}`
+  // 輪郭の伸び縮み（wave）と手描きのゆらぎ（0.6 秒ごと）も、コマが変わる理由に入れる
+  return `${f.line}|${Math.round(f.bottom * 20)}|${Math.round(f.right * 20)}|${f.dy}|${Math.round(f.wave * 8)}|${Math.floor(live.clockMs / 600)}|${m}`
 }
 
 // 次のコマを予約する。止まっていれば動かし始める
@@ -446,8 +608,9 @@ function kick($: EngineInterface): void {
     live.frame = undefined
   }
   const w = roam.walker
-  const busy = act.read !== undefined || act.drag !== undefined || act.joyUntil > live.clockMs
-  const delay = w.dir !== 0 || busy || live.mood === 'typing' ? TICK_MS : REST_TICK_MS
+  const busy = act.drag !== undefined || act.joyUntil > live.clockMs
+  const delay =
+    act.hop !== undefined ? HOP_TICK_MS : w.dir !== 0 || busy || live.mood === 'typing' ? TICK_MS : REST_TICK_MS
   live.frameDue = Date.now() + delay
   live.frame = $.clock.after(delay, () => {
     live.frame = undefined
@@ -481,17 +644,20 @@ async function drawFrame($: EngineInterface): Promise<void> {
   }
   if (act.attention !== undefined && ms >= act.attention.untilMs) act.attention = undefined
   if (act.dash !== undefined && ms >= act.dash.untilMs) act.dash = undefined
-  if (act.read !== undefined && (ms >= act.read.untilMs || live.mood === 'typing')) act.read = undefined
+  if (act.hop !== undefined && ms - act.hop.t0 >= HOP_MS) act.hop = undefined
 
-  // ときどき、立ち止まって文章を読む（入力中・うとうと中・作業中は読まない）
+  // たまに、立ち止まっているときに高く飛んで落ちる（入力中・うとうと中・作業中・さわられている間はしない）
   const calm = live.mood !== 'typing' && live.mood !== 'sleepy' && live.mood !== 'working'
-  const idleNow = act.read === undefined && act.attention === undefined && act.dash === undefined && act.drag === undefined
-  if (calm && idleNow && roam.walker.dir === 0 && Math.random() < 0.0015) {
-    startReading(5000 + Math.random() * 5000)
+  const free =
+    act.hop === undefined && act.drag === undefined && act.attention === undefined && act.dash === undefined && act.joyUntil === 0
+  if (calm && free && roam.walker.dir === 0 && Math.random() < HOP_CHANCE) {
+    const { maxBottom } = roomLimits(roam.room)
+    // 2.5〜4 行。上のふちを越えない高さまで
+    const height = Math.min(2.5 + Math.random() * 1.5, Math.max(0, maxBottom - roam.walker.bottom))
+    if (height >= 1) act.hop = { t0: ms, height }
   }
 
   roam.walker = stepWalker(roam.walker, roam.room, live.mood, live.gaze, Math.random, steering())
-  act.drag = act.drag === undefined ? undefined : { dx: 0, dy: 0 }
 
   const key = frameKey(live.mood, live.gaze)
   if (key !== live.lastFrame) {
@@ -558,7 +724,7 @@ export const register: Register = on => {
       idle?.cancel()
       await setMood($, 'typing')
     }
-    // 1行ぶん（約40文字）を左から右へ読み進めるように
+    // 打った文字を目で追う：1行ぶん（約40文字）で左から右へ
     await setGaze($, Math.round(((result.cursor % 40) / 40) * GAZE_STEPS))
     return result
   })
@@ -596,8 +762,6 @@ export const register: Register = on => {
             ? 'surprised'
             : classify(e.answer)
     await setMood($, m)
-    // 返答を読んでいるように、少しのあいだ文を目で追う
-    if (e.reason === 'answer' && e.answer.length > 0) startReading(Math.min(6000, 2500 + e.answer.length * 10))
 
     idle?.cancel()
     idle = $.clock.after(IDLE_MS, () => {
@@ -618,14 +782,13 @@ export const register: Register = on => {
 
   on('ui.message', async ($, e, next) => {
     if (e.module !== 'hooks/face-touch.tsx' && !e.module.endsWith('face-touch.tsx')) return next(e)
-    const d = e.data as { t?: string; x?: number; y?: number; dx?: number; dy?: number }
+    const d = e.data as { t?: string; x?: number; y?: number; right?: number; bottom?: number }
     const ms = live.clockMs
     const w = roam.walker
     switch (d.t) {
       case 'enter': {
         const attitude = pickAttitude(Math.random())
         act.attention = { attitude, lookX: d.x ?? 0.5, untilMs: ms + 3000 }
-        act.read = undefined
         break
       }
       case 'look':
@@ -653,22 +816,28 @@ export const register: Register = on => {
         break
       }
       case 'click':
+        act.hop = undefined
         // クリックされると喜ぶ
         if (act.joyUntil === 0) act.joyBefore = live.mood === 'happy' ? undefined : live.mood
         act.joyUntil = ms + 2500
         act.attention = undefined
-        act.read = undefined
         await setMood($, 'happy')
         break
       case 'drag':
-        act.drag = { dx: d.dx ?? 0, dy: d.dy ?? 0 }
-        act.read = undefined
+        act.hop = undefined
+        // 行き先は塊が送ってくる（何度届いても同じ所）
+        act.drag = { right: d.right ?? w.right, bottom: d.bottom ?? w.bottom }
         act.dash = undefined
         break
-      case 'drop':
+      case 'drop': {
+        // 離した所にそのまま置く（画面の外へは出さない）
+        const { maxRight, maxBottom } = roomLimits(roam.room)
+        const right = Math.min(Math.max(act.drag?.right ?? w.right, 0), maxRight)
+        const bottom = Math.min(Math.max(act.drag?.bottom ?? w.bottom, MIN_BOTTOM), maxBottom)
         act.drag = undefined
-        roam.walker = { ...roam.walker, targetRight: roam.walker.right, targetBottom: roam.walker.bottom, restTicks: 12 }
+        roam.walker = { ...roam.walker, right, bottom, targetRight: right, targetBottom: bottom, restTicks: 12, dir: 0 }
         break
+      }
     }
     kick($)
     return next(e)
@@ -694,10 +863,8 @@ export const register: Register = on => {
       )
     }
 
-    const blob = blobLayers(m, wave)
-    const eyesLeft = (blob.width - line.length) / 2
-    const tw = Math.ceil(blob.width)
-    const th = Math.ceil(blob.height)
+    const ms = await read($, tick)
+    const { tw, th, layers, texts } = edgeDrawing(m, await read($, gaze), ms, roam.walker, currentLook())
     // デスクトップでは、塊をさわれる部品（Client）の中で描く。描いた部分がクリックを受け取る
     if (e.surface === 'desktop' && !clientBroken.value) {
       const { Client } = $.ui.resolve(e)
@@ -705,11 +872,10 @@ export const register: Register = on => {
       const props = {
         w: tw,
         h: th,
-        strips: blob.layers.map(l => [r(l.left), r(l.top), r(l.width), r(l.height), l.color]),
-        line,
-        eyesLeft: r(eyesLeft),
-        eyesTop: r(blob.eyesTop - 0.5 + dy),
-        eyeColor: EYE_DARK,
+        strips: layers.map(l => [r(l.left), r(l.top), r(l.width), r(l.height), l.color]),
+        texts: texts.map(([x, y, t]) => [r(x), r(y), t]),
+        ink: INK,
+        at: [r(roam.walker.right), r(roam.walker.bottom)],
       }
       return (
         <Box width={0} height={1}>
@@ -721,8 +887,8 @@ export const register: Register = on => {
     }
     return (
       <Box width={0} height={1}>
-        <Box position="absolute" anchor="above" right={right} bottom={bottom} width={blob.width} height={blob.height}>
-          {blob.layers.map(l => (
+        <Box position="absolute" anchor="above" right={right} bottom={bottom} width={tw} height={th}>
+          {layers.map(l => (
             <Box
               position="absolute"
               left={l.left}
@@ -732,11 +898,11 @@ export const register: Register = on => {
               backgroundColor={l.color}
             />
           ))}
-          <Box position="absolute" left={eyesLeft} top={blob.eyesTop - 0.5 + dy}>
-            <Text color={EYE_DARK} bold>
-              {line}
-            </Text>
-          </Box>
+          {texts.map(([x, y, t]) => (
+            <Box position="absolute" left={x} top={y}>
+              <Text color={INK}>{t}</Text>
+            </Box>
+          ))}
         </Box>
       </Box>
     )

@@ -1,7 +1,7 @@
 {
   "name": "mood-face",
-  "version": "0.2.1",
-  "description": "入力欄のふちに、返答の内容に合わせて目で表情を変える小さな塊を浮かべる",
+  "version": "0.3.0",
+  "description": "入力欄のふちに、返答の内容に合わせて表情を変える手描き風の小さな生き物を住まわせる",
   "author": { "name": "stone-frog" },
   "license": "MIT",
   "types": "./types/index.d.ts"

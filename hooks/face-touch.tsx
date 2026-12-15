@@ -11,15 +11,20 @@ type Props = {
   w: number
   h: number
   strips: Strip[]
-  line: string
-  eyesLeft: number
-  eyesTop: number
-  eyeColor: string
+  // 目と口：[left, top, 文字]
+  texts: [number, number, string][]
+  ink: string
+  // この塊が描かれている位置（歩く位置：right, bottom）。ドラッグの行き先をここから決める
+  at: [number, number]
 }
 type State = { ready: true }
 
+// いちばん新しく描いたときの props。カーソルの座標はこの描画を基準にしている
+let drawn: Props | undefined
+
 const FaceTouch: ClientModule<Props, State> = (props, surface) => {
   const { Box, Text } = surface.elements
+  drawn = props
 
   if (surface.state === undefined) {
     let down: { x: number; y: number } | undefined
@@ -50,7 +55,9 @@ const FaceTouch: ClientModule<Props, State> = (props, surface) => {
             const dy = y - down.y
             if (dragging || Math.hypot(dx, dy * 2) > 0.8) {
               dragging = true
-              surface.post({ t: 'drag', dx, dy })
+              // 押した点がカーソルの下に来るように、描かれている位置からの行き先を送る
+              const at = drawn?.at ?? [0, 0]
+              surface.post({ t: 'drag', right: at[0] - dx, bottom: at[1] - dy })
             }
           } else {
             // 視線を 4 段階で送る。段が変わったときだけ知らせる
@@ -78,12 +85,9 @@ const FaceTouch: ClientModule<Props, State> = (props, surface) => {
       ...props.strips.map(([left, top, width, height, color]) =>
         Box({ position: 'absolute', left, top, width, height, backgroundColor: color }),
       ),
-      Box({
-        position: 'absolute',
-        left: props.eyesLeft,
-        top: props.eyesTop,
-        children: Text({ color: props.eyeColor, bold: true, children: props.line }),
-      }),
+      ...props.texts.map(([left, top, text]) =>
+        Box({ position: 'absolute', left, top, children: Text({ color: props.ink, children: text }) }),
+      ),
     ],
   })
 }
