@@ -3,8 +3,6 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Mood } from '../types'
 
-const PANE = 'mood-face'
-const TITLE = 'Face'
 const IDLE_MS = 5 * 60 * 1000
 const TYPING_REST_MS = 2500
 const GAZE_STEPS = 6
@@ -86,105 +84,6 @@ const EYE: Record<Mood, string> = {
   typing: '#F5C26B',
 }
 
-const LABEL: Record<Mood, string> = {
-  neutral: 'ふつう',
-  happy: 'うれしい',
-  thinking: 'かんがえ中…',
-  working: 'さぎょう中',
-  surprised: 'おどろき',
-  sorry: 'しょんぼり',
-  error: 'エラー',
-  curious: 'しつもん',
-  sleepy: 'うとうと',
-  typing: 'みてるよ',
-}
-
-const L = 85
-const R = 155
-const Y = 92
-
-function eyes(m: Mood, c: string, g: number): string {
-  const stroke = `stroke="${c}" stroke-width="9" stroke-linecap="round" fill="none"`
-  switch (m) {
-    case 'happy':
-      return [L, R]
-        .map(x => `<path d="M${x - 15} ${Y + 6} Q${x} ${Y - 18} ${x + 15} ${Y + 6}" ${stroke}/>`)
-        .join('')
-    case 'thinking':
-      return (
-        [L, R]
-          .map(
-            x =>
-              `<ellipse cx="${x + 8}" cy="${Y - 10}" rx="12" ry="17" fill="${c}"/>`,
-          )
-          .join('') +
-        [0, 1, 2]
-          .map(
-            i =>
-              `<circle cx="${180 + i * 14}" cy="140" r="4" fill="${c}" opacity="0.2"><animate attributeName="opacity" values="0.2;1;0.2" dur="1.2s" begin="${i * 0.2}s" repeatCount="indefinite"/></circle>`,
-          )
-          .join('')
-      )
-    case 'working':
-      return `<g><animateTransform attributeName="transform" type="translate" values="-6 0;6 0;-6 0" dur="2.4s" repeatCount="indefinite"/>${[L, R]
-        .map(x => `<rect x="${x - 15}" y="${Y - 6}" width="30" height="12" rx="6" fill="${c}"/>`)
-        .join('')}</g>`
-    case 'surprised':
-      return [L, R]
-        .map(
-          x =>
-            `<circle cx="${x}" cy="${Y}" r="20" stroke="${c}" stroke-width="7" fill="none"/><circle cx="${x}" cy="${Y}" r="6" fill="${c}"/>`,
-        )
-        .join('')
-    case 'sorry':
-      return ([
-        [L, -20],
-        [R, 20],
-      ] as const)
-        .map(
-          ([x, deg]) =>
-            `<clipPath id="droop${x}"><rect x="${x - 30}" y="${Y - 5}" width="60" height="45" transform="rotate(${deg} ${x} ${Y})"/></clipPath><ellipse cx="${x}" cy="${Y + 6}" rx="13" ry="16" fill="${c}" clip-path="url(#droop${x})"/>`,
-        )
-        .join('')
-    case 'error':
-      return [L, R]
-        .map(
-          x =>
-            `<path d="M${x - 13} ${Y - 13} L${x + 13} ${Y + 13} M${x + 13} ${Y - 13} L${x - 13} ${Y + 13}" ${stroke}/>`,
-        )
-        .join('')
-    case 'curious':
-      return (
-        `<ellipse cx="${L}" cy="${Y}" rx="14" ry="20" fill="${c}"/>` +
-        `<ellipse cx="${R}" cy="${Y + 2}" rx="11" ry="14" fill="${c}"/>` +
-        `<text x="198" y="70" font-size="34" font-weight="700" font-family="sans-serif" fill="${c}">?</text>`
-      )
-    case 'sleepy':
-      return (
-        [L, R].map(x => `<path d="M${x - 14} ${Y + 4} L${x + 14} ${Y + 4}" ${stroke}/>`).join('') +
-        `<text x="190" y="62" font-size="22" font-weight="700" font-family="sans-serif" fill="${c}" opacity="0.8">z<animate attributeName="opacity" values="0;0.8;0" dur="2.5s" repeatCount="indefinite"/></text>`
-      )
-    case 'typing': {
-      // 左下（入力欄の方）を見ながら、文字が増えると視線が右へ流れる
-      const dx = -14 + (g / GAZE_STEPS) * 18
-      return [L, R]
-        .map(
-          x =>
-            `<ellipse cx="${x + dx}" cy="${Y + 16}" rx="13" ry="16" fill="${c}"><animate attributeName="ry" values="16;16;2;16" keyTimes="0;0.9;0.95;1" dur="5s" repeatCount="indefinite"/></ellipse>`,
-        )
-        .join('')
-    }
-    case 'neutral':
-    default:
-      return [L, R]
-        .map(
-          x =>
-            `<ellipse cx="${x}" cy="${Y}" rx="14" ry="20" fill="${c}"><animate attributeName="ry" values="20;20;2;20" keyTimes="0;0.93;0.96;1" dur="4.5s" repeatCount="indefinite"/></ellipse>`,
-        )
-        .join('')
-  }
-}
-
 // ふわふわ浮く速さ（秒）と高さ（px）
 const FLOAT: Record<Mood, { dur: number; amp: number }> = {
   neutral: { dur: 3.6, amp: 6 },
@@ -197,63 +96,6 @@ const FLOAT: Record<Mood, { dur: number; amp: number }> = {
   curious: { dur: 2.8, amp: 6 },
   sleepy: { dur: 6.0, amp: 4 },
   typing: { dur: 3.2, amp: 3 },
-}
-
-const EASE = 'keyTimes="0;0.5;1" calcMode="spline" keySplines="0.45 0 0.55 1;0.45 0 0.55 1"'
-
-// 柔らかい塊の輪郭：下がややふっくらした丸み
-const BLOB = 'M120 12 C186 12 228 50 228 102 C228 152 190 178 120 178 C50 178 12 152 12 102 C12 50 54 12 120 12 Z'
-
-// 光沢はグラデーションと半透明の図形だけで作る（ぼかしフィルターは毎コマ重いので使わない）
-function blobDefs(c: string): string {
-  return (
-    '<defs>' +
-    // 本体：表情の色をうすく溶かした明るい色。上ほど白っぽく、下ほど色が濃い
-    `<radialGradient id="body" cx="0.42" cy="0.3" r="0.85"><stop offset="0" stop-color="${bodyTop(c)}"/><stop offset="1" stop-color="${bodyBottom(c)}"/></radialGradient>` +
-    // 影：中心が濃く、ふちが消える
-    '<radialGradient id="shadow"><stop offset="0" stop-color="#000" stop-opacity="0.32"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>' +
-    '</defs>'
-  )
-}
-
-export function faceSvg(m: Mood, g: number): string {
-  const { dur, amp } = FLOAT[m]
-  const c = EYE[m]
-  // 顔全体が上下にふわふわ、少し遅れて目も漂い、かすかに傾く
-  const bob = `<animateTransform attributeName="transform" type="translate" values="0 ${amp};0 ${-amp};0 ${amp}" ${EASE} dur="${dur}s" repeatCount="indefinite"/>`
-  const sway = `<animateTransform attributeName="transform" type="rotate" values="-1.5 120 100;1.5 120 100;-1.5 120 100" ${EASE} dur="${dur * 1.7}s" repeatCount="indefinite"/>`
-  const drift = `<animateTransform attributeName="transform" type="translate" values="${-amp / 2} ${-amp / 3};${amp / 2} ${amp / 3};${-amp / 2} ${-amp / 3}" ${EASE} dur="${dur * 1.3}s" repeatCount="indefinite"/>`
-  // ぷにっと：下がったときに横へつぶれ、上がるときに縦へ伸びる（足もとを支点に）
-  const k = Math.min(0.06, amp / 120)
-  const squash = `<animateTransform attributeName="transform" type="scale" values="${1 + k} ${1 - k};${1 - k * 0.6} ${1 + k * 0.8};${1 + k} ${1 - k}" ${EASE} dur="${dur}s" repeatCount="indefinite"/>`
-  // 影：顔が上がると小さく薄く
-  const shadow = `<ellipse cx="120" cy="204" rx="78" ry="9" fill="url(#shadow)"><animate attributeName="rx" values="80;64;80" ${EASE} dur="${dur}s" repeatCount="indefinite"/></ellipse>`
-
-  const body =
-    `<path d="${BLOB}" fill="url(#body)"/>` +
-    // ふちの細い線（明るい背景でも輪郭が溶けないように）
-    `<path d="${BLOB}" fill="none" stroke="${EYE_DARK}" stroke-opacity="0.12" stroke-width="2"/>`
-
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -10 240 226" width="240" height="226">${blobDefs(c)}${shadow}` +
-    `<g>${bob}<g>${sway}<g transform="translate(120 178)"><g>${squash}<g transform="translate(-120 -178)">` +
-    `${body}<g>${drift}${eyes(m, EYE_DARK, g)}</g>` +
-    '</g></g></g></g></g></svg>'
-  )
-}
-
-// ターミナル（Svgが無い面）向けの文字の目
-const TEXT_EYES: Record<Mood, string> = {
-  neutral: '●   ●',
-  happy: '^   ^',
-  thinking: ' •   • …',
-  working: '▬   ▬',
-  surprised: '◎   ◎',
-  sorry: '╥   ╥',
-  error: '×   ×',
-  curious: '●   •  ?',
-  sleepy: '–   –  z',
-  typing: '◉   ◉ ↙',
 }
 
 // ---------------------------------------------------------------- 入力欄のふちの顔
@@ -689,11 +531,6 @@ export const register: Register = on => {
   let idle: { cancel: () => void } | undefined
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'face',
-      description: '表情パネルを開く',
-    })
-    void $.ui.open({ id: PANE, title: TITLE })
     // 読み込み直しでも、保存されている表情から続ける
     live.mood = await read($, mood)
     live.gaze = await read($, gaze)
@@ -706,11 +543,6 @@ export const register: Register = on => {
       if (!live.asleep) kick($)
     })
     return next(e)
-  })
-
-  on('command.run', { command: 'face' }, async $ => {
-    await $.ui.open({ id: PANE, title: TITLE })
-    return { text: '表情パネルを開きました。' }
   })
 
   on('prompt.edit', async ($, e, next) => {
@@ -905,27 +737,6 @@ export const register: Register = on => {
             </Text>
           </Box>
         </Box>
-      </Box>
-    )
-  })
-
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const m = await read($, mood)
-    const g = await read($, gaze)
-    if (e.surface === 'terminal') {
-      const { Box, Text } = $.ui.resolve(e)
-      return (
-        <Box flexDirection="column" alignItems="center" paddingY={1}>
-          <Text bold>{TEXT_EYES[m]}</Text>
-          <Text dimColor>{LABEL[m]}</Text>
-        </Box>
-      )
-    }
-    const { Box, Text, Svg } = $.ui.resolve(e)
-    return (
-      <Box flexDirection="column" alignItems="center" gap={1} paddingY={1}>
-        <Svg source={faceSvg(m, g)} alt={`表情: ${LABEL[m]}`} width={240} height={226} isInteractive />
-        <Text dimColor>{LABEL[m]}</Text>
       </Box>
     )
   })

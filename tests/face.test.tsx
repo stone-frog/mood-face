@@ -1,21 +1,23 @@
 import type { PromptEditInput } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
-import { classify, edgeFace, newWalker, pickAttitude, stepWalker } from '../hooks/register'
+import { classify, bodyTop, edgeFace, newWalker, pickAttitude, stepWalker } from '../hooks/register'
 
-const PANE = {
-  plugin: 'mood-face',
-  component: 'Pane',
-  requestId: 'mood-face',
-  props: {
-    title: 'Face',
-    isFocused: false,
-    bodyColumns: 40,
-    placement: 'dock',
-    scroll: { offset: 0, bodyRows: 20 },
-    view: {},
-  },
+const EDGE = {
+  plugin: '*',
+  component: 'BesidePrompt',
+  surface: 'desktop',
+  props: { maxColumns: 20, floatRows: 20, floatColumns: 80, isWorking: false, view: {} },
 } as const
+
+// ふちの塊（デスクトップ）の描画をまるごと文字列で
+async function drawEdge($: Parameters<TestBody>[0]): Promise<string> {
+  const ui = await $.ui.mount(EDGE)
+  const drawn = JSON.stringify(await ui.drawn({ in: 'face-touch' }))
+  await ui.unmount()
+  return drawn
+}
 
 test('返答の文から表情を選ぶ', async () => {
   expect(classify('実装が完了しました！テストも通りました。')).toBe('happy')
@@ -26,9 +28,7 @@ test('返答の文から表情を選ぶ', async () => {
   expect(classify('ファイルは src にあります。')).toBe('neutral')
 })
 
-test('ターンの流れで表情が変わり、パネルに出る', async ($, on) => {
-  on('command.register', () => ({ value: { command: 'face' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+test('ターンの流れで表情が変わり、ふちの塊に出る', async ($, on) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -43,9 +43,8 @@ test('ターンの流れで表情が変わり、パネルに出る', async ($, o
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.start({ text: 'hi', turnId: 't1' })
 
-  const first = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await first.find({ type: 'Text' }))?.text).toBe('かんがえ中…')
-  await first.unmount()
+  // かんがえ中は「…」を浮かべる
+  expect(await drawEdge($)).toContain('…')
 
   await $.turn.complete({
     turnId: 't1',
@@ -55,16 +54,13 @@ test('ターンの流れで表情が変わり、パネルに出る', async ($, o
     reason: 'answer',
   })
 
-  for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /うれしい/ }))?.text).toBe('うれしい')
-    await ui.unmount()
-  }
+  // 返答を受けると「かんがえ中」の「…」が消え、塊が返答を読みはじめる
+  const after = await drawEdge($)
+  expect(after).not.toContain('…')
+  expect(after).toContain('● ●')
 })
 
 test('入力中は入力欄を見て、消すと元の表情に戻る', async ($, on) => {
-  on('command.register', () => ({ value: { command: 'face' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.after', () => {
     throw new Error('timer held in test')
@@ -78,19 +74,17 @@ test('入力中は入力欄を見て、消すと元の表情に戻る', async ($
   })
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const calm = await drawEdge($)
   const origin = { kind: 'composer' } as const
   // テスト用の $ は prompt.edit を型に持たないが、実行時には打鍵として届く
   const prompt = $.prompt as unknown as { edit: (e: PromptEditInput) => Promise<unknown> }
 
   await prompt.edit({ origin, text: '', cursor: 0, start: 0, end: 0, inputText: 'こんにちは' })
-  const typing = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await typing.find({ type: 'Text' }))?.text).toBe('みてるよ')
-  await typing.unmount()
+  // 入力中は目が入力欄のほうへ動き、塊の弾み方も変わる
+  expect(await drawEdge($)).not.toBe(calm)
 
   await prompt.edit({ origin, text: 'こんにちは', cursor: 5, start: 0, end: 5, inputText: '' })
-  const back = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await back.find({ type: 'Text' }))?.text).toBe('ふつう')
-  await back.unmount()
+  expect(await drawEdge($)).toBe(calm)
 })
 
 test('ふちの顔：入力中は左を見て、文字が進むと右へ。沈んでも隠れない', async () => {
@@ -137,16 +131,8 @@ test('歩く顔は画面の中に収まり、入力中は入力欄の上へ来�
   expect(w.bottom).toBeLessThan(1)
 })
 
-const EDGE = {
-  plugin: '*',
-  component: 'BesidePrompt',
-  surface: 'desktop',
-  props: { maxColumns: 20, floatRows: 20, floatColumns: 80, isWorking: false, view: {} },
-} as const
 
 test('塊をクリックすると喜ぶ', async ($, on) => {
-  on('command.register', () => ({ value: { command: 'face' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.after', () => {
     throw new Error('timer held in test')
@@ -162,9 +148,7 @@ test('塊をクリックすると喜ぶ', async ($, on) => {
   await edge.pointer({ type: 'up', x: 3, y: 1 })
   await edge.unmount()
 
-  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await pane.find({ type: 'Text' }))?.text).toBe('うれしい')
-  await pane.unmount()
+  expect(await drawEdge($)).toContain('^ ^')
 })
 
 test('カーソルへの態度は、追う・逃げる・気にしないのどれか', async () => {
