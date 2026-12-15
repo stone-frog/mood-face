@@ -1,0 +1,5 @@
+{
+  "name": "mood-face",
+  "owner": { "name": "stone-frog" },
+  "plugins": [{ "name": "mood-face", "source": "./" }]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "mood-face",
+  "version": "0.1.0",
+  "description": "チャットの横と入力欄のふちに、返答の内容に合わせて目で表情を変えるデフォルメ顔を表示する",
+  "author": { "name": "stone-frog" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
